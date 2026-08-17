@@ -9,13 +9,14 @@ render finishes, and hands back the video URL with the metadata BytePlus reports
 
 ## 1. What it does
 
-Five tools over MCP stdio:
+Six tools over MCP stdio:
 
 | Tool | Purpose |
 | --- | --- |
 | `seedance_create_video` | Submit a generation task. Returns a task ID immediately — generation is asynchronous. |
 | `seedance_get_video` | One status check for a task; returns the video URL once it succeeds. |
 | `seedance_wait_for_video` | Poll with backoff until the task succeeds, fails, or times out. |
+| `seedance_download_video` | Save a finished video to a local file before its 24-hour URL expires. |
 | `seedance_cancel_video` | Cancel a queued task, or delete a finished task's record. |
 | `seedance_list_tasks` | List recent tasks, filterable by status and model. |
 
@@ -147,7 +148,7 @@ Expect a line like:
 byteplus-seedance: uv --directory /Users/alban/code/seedance-mcp run python -m seedance_mcp - ✓ Connected
 ```
 
-Then inside Claude Code, `/mcp` lists the server and its five tools. Ask it:
+Then inside Claude Code, `/mcp` lists the server and its six tools. Ask it:
 
 > List my recent Seedance tasks.
 
@@ -181,6 +182,10 @@ Use ./assets/first.png as the first frame and ./assets/last.png as the last fram
 
 ```text
 Check the status of task cgt-20260817... and download the video if it's ready.
+```
+
+```text
+Download task cgt-20260818061514-8t2lv into ./renders/ and keep the last frame too.
 ```
 
 ```text
@@ -255,7 +260,9 @@ the price.
 | `HTTP 429` | Rate limited. The client already retries with backoff and honours `Retry-After`; persistent 429s mean your account RPM is exhausted. |
 | `Local video files cannot be uploaded` | Expected. BytePlus accepts reference video only as a public URL or `asset://` ID. Host the file first. |
 | Task fails with `InvalidParameter.TaskTypeConstraint` | Seedance 2.5 inferred a different task type than your parameters allow. Set `omni_reference_task_type` explicitly to `edit` or `extend` so validation happens at submit time. |
-| `video_url` returns 403 | Output URLs expire **24 hours** after completion, and Seedance 2.5 URLs allow at most 100 downloads. Re-generate, or configure BytePlus TOS data subscription for durable storage. |
+| `video_url` returns 403 | Output URLs expire **24 hours** after completion, and Seedance 2.5 URLs allow at most 100 downloads. Re-generate, or configure BytePlus TOS data subscription for durable storage. Use `seedance_download_video` to save files inside the window. |
+| `File already exists` on download | Guard against clobbering a previous render. Pass `overwrite: true`, or give a different `output_path`. |
+| `Refusing to download from <host>` | `seedance_download_video` only fetches BytePlus-hosted output. Fetch other URLs outside this server. |
 | Server shows as failed in `claude mcp list` | Run the command by hand — `uv --directory /path run python -m seedance_mcp` — and read stderr. Usually a stale venv; `uv sync` fixes it. |
 
 ## 12. Supported Seedance 2.5 features
@@ -294,6 +301,15 @@ the price.
 Prompts work in English, Spanish, Indonesian, Portuguese, Japanese, Malay, Thai, Arabic,
 Vietnamese and Korean. Keep them under ~1000 English words.
 
+**Saving output.** `seedance_download_video` takes a task ID, looks up the current URL itself, and
+streams the file to disk. Defaults to `./<task_id>.mp4`; pass a file path or an existing directory
+as `output_path`. It never overwrites without `overwrite: true`, cleans up partial files if a
+download breaks, and can also fetch the closing PNG with `include_last_frame` when the task was
+created with `return_last_frame`. Two deliberate restrictions: downloads go over its own
+**unauthenticated** HTTP client, so the ModelArk key is never sent to the storage host, and the URL
+host must end in `.volces.com`, `.bytepluses.com` or `.byteplus.com` — this is a Seedance output
+fetcher, not a general-purpose downloader.
+
 The server also targets older models via the `model` tool argument or `SEEDANCE_MODEL_ID` —
 Seedance 2.0 / 2.0 fast / 2.0 mini, 1.5 pro, 1.0 pro and 1.0 pro fast — validating each against its
 own limits (for example 4K is valid on 2.0 but not on 2.5).
@@ -322,7 +338,8 @@ own limits (for example 4K is valid on 2.0 but not on 2.5).
 - **Output URLs live 24 hours**, with a 100-download cap on Seedance 2.5. Both limits are baked
   into the signed URL itself — a returned link carries `X-Tos-Expires=86400` and
   `X-Tos-Max-Requests=100`. There is no re-issue endpoint, and `seedance_list_tasks` can only hand
-  back a URL that is still inside that window, so download anything worth keeping straight away.
+  back a URL that is still inside that window. Use `seedance_download_video` to save anything worth
+  keeping; once the window closes the only remedy is to generate again.
 - **Task records live 7 days.**
 - **Reference-media duration limits are not checked locally.** Per-clip (2–30s) and total (30s)
   limits for reference video and audio need media probing; the server does not add a decoder
@@ -342,7 +359,7 @@ seedance-mcp/
 ├── src/seedance_mcp/
 │   ├── __init__.py
 │   ├── __main__.py        # stdio entry point
-│   ├── server.py          # the five MCP tools
+│   ├── server.py          # the six MCP tools
 │   ├── client.py          # BytePlus HTTP client: retries, error parsing
 │   ├── payload.py         # request building + validation
 │   ├── capabilities.py    # per-model limits from the official docs

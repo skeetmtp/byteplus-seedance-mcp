@@ -1,0 +1,25 @@
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Generated Seedance output. seedance_download_video writes into the working
+# directory by default, so renders land here. Use `git add -f` to keep one.
+*.mp4
+*.mov
+*-last-frame.png
+*.partial
+
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+.DS_Store
